@@ -22,6 +22,11 @@
  * This directory is excluded from the WordPress.org build via .distignore.
  */
 
+if ( PHP_SAPI !== 'cli' ) {
+	http_response_code( 404 );
+	exit;
+}
+
 define( 'ABSPATH', __DIR__ );
 
 $failures = 0;
