@@ -355,24 +355,24 @@ function sita_xml_importer_log_export_csv( $from = '', $to = '' ) {
     fwrite( $out, "\xEF\xBB\xBF" );
 
     // System-info header (as # comment rows) so a shared export is self-describing.
-    fputcsv( $out, [ '# SITA XML Importer ' . SITA_XML_IMPORTER_VERSION ] );
-    fputcsv( $out, [ '# WordPress', get_bloginfo( 'version' ), 'PHP', PHP_VERSION ] );
-    fputcsv( $out, [ '# Site', home_url() ] );
-    fputcsv( $out, [ '# Exported', gmdate( 'Y-m-d H:i:s' ) . ' UTC', 'Range', ( $from ?: '-' ) . ' … ' . ( $to ?: '-' ) ] );
-    fputcsv( $out, [] );
+    fputcsv( $out, [ '# SITA XML Importer ' . SITA_XML_IMPORTER_VERSION ], ',', '"', '\\' );
+    fputcsv( $out, [ '# WordPress', get_bloginfo( 'version' ), 'PHP', PHP_VERSION ], ',', '"', '\\' );
+    fputcsv( $out, [ '# Site', home_url() ], ',', '"', '\\' );
+    fputcsv( $out, [ '# Exported', gmdate( 'Y-m-d H:i:s' ) . ' UTC', 'Range', ( $from ?: '-' ) . ' … ' . ( $to ?: '-' ) ], ',', '"', '\\' );
+    fputcsv( $out, [], ',', '"', '\\' );
 
     fputcsv( $out, [
         'run_id', 'started_at', 'finished_at', 'run_type', 'status',
         'created', 'updated', 'skipped', 'errors',
         'item_type', 'sita_id', 'title', 'url', 'message',
-    ] );
+    ], ',', '"', '\\' );
 
     foreach ( (array) $rows as $row ) {
         fputcsv( $out, array_map( 'sita_xml_importer_csv_cell', [
             $row->id, $row->started_at, $row->finished_at, $row->run_type, $row->status,
             $row->created_count, $row->updated_count, $row->skipped_count, $row->error_count,
             'summary', '', '', '', '',
-        ] ) );
+        ] ), ',', '"', '\\' );
 
         $details = json_decode( (string) $row->details, true );
         if ( ! is_array( $details ) ) {
@@ -384,7 +384,7 @@ function sita_xml_importer_log_export_csv( $from = '', $to = '' ) {
                 $row->id, $row->started_at, $row->finished_at, $row->run_type, $row->status,
                 '', '', '', '',
                 'error', $err['sita_id'] ?? '', $err['title'] ?? '', $err['url'] ?? '', $err['message'] ?? '',
-            ] ) );
+            ] ), ',', '"', '\\' );
         }
 
         foreach ( (array) ( $details['items'] ?? [] ) as $item ) {
@@ -392,7 +392,7 @@ function sita_xml_importer_log_export_csv( $from = '', $to = '' ) {
                 $row->id, $row->started_at, $row->finished_at, $row->run_type, $row->status,
                 '', '', '', '',
                 $item['outcome'] ?? 'item', $item['sita_id'] ?? '', $item['title'] ?? '', $item['url'] ?? '', '',
-            ] ) );
+            ] ), ',', '"', '\\' );
         }
     }
 
