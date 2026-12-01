@@ -562,6 +562,14 @@ function sita_xml_importer_handle_thumbnail( $post_id, $image_url, $caption = nu
         // a different format despite the Accept header, or the feed may simply name the
         // file wrong. Trust the bytes over the URL and rename to match.
         $file_name = sita_xml_importer_filename_for_content( $post_id . '_' . sanitize_file_name( $clean_name ), $tmp_file );
+        // Core uses the whole upload URL as the attachment GUID (varchar(255)).
+        // Leave room for year/month and the numeric suffix of a repeated upload.
+        $uploads = wp_get_upload_dir();
+        if ( strlen( $uploads['baseurl'] ) + strlen( $file_name ) + 24 > 255 ) {
+            $extension = pathinfo( $file_name, PATHINFO_EXTENSION );
+            $file_name = $post_id . '_' . substr( sha1( $file_name ), 0, 16 )
+                . ( '' === $extension ? '' : '.' . $extension );
+        }
 
         $file_array = [
             'name'     => $file_name,
@@ -603,8 +611,10 @@ function sita_xml_importer_handle_thumbnail( $post_id, $image_url, $caption = nu
             // say whether the cause was a CDN format mismatch, the network option, or a
             // third-party filter. Log what was actually detected so the log alone is
             // enough to tell them apart.
-            $check = wp_check_filetype_and_ext( $tmp_file, $file_array['name'] );
-            $real  = function_exists( 'wp_get_image_mime' ) ? wp_get_image_mime( $tmp_file ) : '';
+            // The sideload may already have moved the file before attachment creation failed.
+            $available = is_file( $tmp_file ) && is_readable( $tmp_file );
+            $check = $available ? wp_check_filetype_and_ext( $tmp_file, $file_array['name'] ) : [];
+            $real  = $available && function_exists( 'wp_get_image_mime' ) ? wp_get_image_mime( $tmp_file ) : '';
 
             sita_xml_importer_run_error(
                 sprintf(
@@ -612,8 +622,8 @@ function sita_xml_importer_handle_thumbnail( $post_id, $image_url, $caption = nu
                     $post_id,
                     $attachment_id->get_error_message(),
                     $file_array['name'],
-                    $check['ext'] ? $check['ext'] : 'none',
-                    $check['type'] ? $check['type'] : 'none',
+                    ! empty( $check['ext'] ) ? $check['ext'] : 'none',
+                    ! empty( $check['type'] ) ? $check['type'] : 'none',
                     $real ? $real : 'unknown',
                     is_multisite()
                         ? ' network_upload_filetypes=' . get_site_option( 'upload_filetypes', '' )
@@ -626,7 +636,11 @@ function sita_xml_importer_handle_thumbnail( $post_id, $image_url, $caption = nu
             // the importer re-downloads and re-fails the same image on every run,
             // forever. Remembered per URL, so a changed image in the feed is retried,
             // and cleared by the manual repair / "overwrite existing" paths.
-            sita_xml_importer_mark_image_permanently_failed( $post_id, $image_url );
+            if ( 'upload_error' === $attachment_id->get_error_code()
+                && __( 'Sorry, you are not allowed to upload this file type.' ) === $attachment_id->get_error_message()
+            ) {
+                sita_xml_importer_mark_image_permanently_failed( $post_id, $image_url );
+            }
 
             if ( file_exists( $tmp_file ) ) {
                 wp_delete_file( $tmp_file );
@@ -833,7 +847,9 @@ function sita_xml_importer_filename_for_content( $file_name, $tmp_file ) {
 function sita_xml_importer_image_permanently_failed( $post_id, $image_url ) {
     $failed = get_post_meta( (int) $post_id, SITA_XML_IMPORTER_IMAGE_FAILED_META, true );
 
-    return is_string( $failed ) && '' !== $failed && $failed === (string) $image_url;
+    // Older releases stored the bare URL even for transient database failures.
+    // Recheck those once; only a verified file-type rejection is permanent.
+    return $failed === 'mime:' . $image_url;
 }
 
 /**
@@ -843,7 +859,7 @@ function sita_xml_importer_image_permanently_failed( $post_id, $image_url ) {
  * @param string $image_url
  */
 function sita_xml_importer_mark_image_permanently_failed( $post_id, $image_url ) {
-    update_post_meta( (int) $post_id, SITA_XML_IMPORTER_IMAGE_FAILED_META, (string) $image_url );
+    update_post_meta( (int) $post_id, SITA_XML_IMPORTER_IMAGE_FAILED_META, 'mime:' . $image_url );
 }
 
 /* -------------------------------------------------------------------------
@@ -895,10 +911,7 @@ function sita_xml_importer_repair_missing_images( $limit = 50 ) {
         }
 
         $did++;
-        // Repair is the user-driven "try again" path, so it deliberately ignores the
-        // permanent-failure marker: if the admin has since fixed the network option
-        // or the CDN, this is how the image gets picked up.
-        $attachment_id = sita_xml_importer_handle_thumbnail( $post_id, $image_url, null, null, true );
+        $attachment_id = sita_xml_importer_handle_thumbnail( $post_id, $image_url );
 
         if ( $attachment_id ) {
             sita_xml_importer_article_upsert( $sita_id, [
